@@ -14,6 +14,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // 5. Name + WhatsApp popup before a Windows / Mac download
   initDownloadGate();
+  initPricing();
 });
 
 function detectUserOS() {
@@ -344,123 +345,94 @@ function triggerTimelineBuild() {
   }, 350);
 }
 
-// Download links point at the license server; the popup saves name + WhatsApp number there, then starts the download.
-// Without JavaScript the links still download directly.
+// Downloads start straight away - no form. Details are asked only when someone buys a plan.
 const LICENSE_SERVER = 'https://license.aivideoflow.in/index.php';
-const LEAD_API = '/api/lead.php';
-
-// Save a lead in the admin panel (/admin), which forwards it to WhatsApp / webhook.
-// Fire-and-forget: keepalive lets it finish even if the page navigates away.
-function saveLead(data) {
-  try {
-    fetch(LEAD_API, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...data, page: location.pathname }),
-      keepalive: true,
-    }).catch(() => {});
-  } catch (x) { /* never block the visitor */ }
-}
-const DL_LABELS = { windows: 'Windows 10/11', 'mac-arm64': 'Mac (Apple Silicon)', 'mac-x86_64': 'Mac (Intel)' };
+const BUY_URL = LICENSE_SERVER + '/buy';
 
 function initDownloadGate() {
-  const links = document.querySelectorAll('[data-download]');
-  if (!links.length) return;
+  // The big Mac button serves Apple Silicon; Intel Macs have their own link.
+  const mac = document.querySelector('[data-download="mac"]');
+  if (mac) mac.href = `${LICENSE_SERVER}/download/mac-arm64`;
+}
 
-  const modal = document.createElement('div');
-  modal.className = 'dl-modal';
-  modal.hidden = true;
-  modal.innerHTML = `
-    <div class="dl-card" role="dialog" aria-modal="true" aria-labelledby="dl-title">
-      <button type="button" class="dl-close" aria-label="Close">&times;</button>
-      <h3 id="dl-title">Download AI Video Flow</h3>
-      <p class="dl-sub" id="dl-sub">Enter your details and the download starts.</p>
-      <form id="dl-form" autocomplete="on">
-        <div class="dl-chip" id="dl-chip" hidden>
-          <label><input type="radio" name="chip" value="mac-arm64" checked> Apple Silicon (M1-M4)</label>
-          <label><input type="radio" name="chip" value="mac-x86_64"> Intel Mac</label>
-        </div>
-        <label class="dl-label" for="dl-name">Your Name *</label>
-        <input id="dl-name" name="name" type="text" autocomplete="name" placeholder="e.g. Rahul Sharma" required>
-        <label class="dl-label" for="dl-phone">WhatsApp Number *</label>
-        <input id="dl-phone" name="phone" type="tel" autocomplete="tel" inputmode="tel" placeholder="98765 43210" required>
-        <p class="dl-error" id="dl-error" hidden></p>
-        <button type="submit" class="btn btn-primary dl-submit" id="dl-submit">Submit &amp; Download</button>
-        <p class="dl-note">Setup help and updates on WhatsApp. No spam.</p>
-      </form>
+// Prices come from the license server's plans (Admin -> Plans), so the site always shows what the buy page charges.
+const rupee = (n) => '₹' + Number(n).toLocaleString('en-IN');
+const TICK = '<svg width="18" height="18" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd"/></svg>';
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const saving = (p) => (p.mrp_inr > p.price_inr ? ` · save ${Math.round((1 - p.price_inr / p.mrp_inr) * 100)}%` : '');
+
+function planRate(p) {
+  const days = Number(p.validity_days) || 0;
+  if (p.kind === 'ai') return p.unlimited ? '' : `${rupee(Math.round(p.price_inr / Math.max(p.credits, 1)))} per wedding${saving(p)}`;
+  return days >= 360 ? `${rupee(Math.round(p.price_inr / 12))}/month, billed yearly${saving(p)}` : 'per month';
+}
+
+function planCard(p) {
+  const ai = p.kind === 'ai';
+  const days = Number(p.validity_days) || 0;
+  const term = ai ? (p.unlimited ? '1 Year' : `${p.credits} Weddings`) : (days >= 360 ? '1 Year' : days >= 28 && days <= 31 ? '1 Month' : `${days} days`);
+  const feats = ai
+    ? [p.unlimited ? '<strong>Unlimited Smart AI weddings</strong>' : `<strong>${p.credits} Smart AI wedding credits</strong>`,
+      'Smart AI Director looks at your shots and builds the edit', 'Prompt in Hindi, Hinglish or English',
+      'Timeline in your editor or a finished MP4', days ? `Valid for ${days >= 360 ? '1 year' : days + ' days'}` : '']
+    : ['<strong>Unlimited projects, no daily limit</strong>', 'Teaser, Highlight, Full Film &amp; Reel', 'DaVinci Resolve, Premiere Pro &amp; EDIUS',
+      'Cuts synced to your song', 'Runs on your own computer'];
+  const off = p.mrp_inr > p.price_inr ? ` <s style="opacity:.55;font-size:.6em">${rupee(p.mrp_inr)}</s>` : '';
+  return `<div class="pricing-card${p.badge ? ' featured' : ''}">
+      ${p.badge ? `<div class="pricing-badge">${esc(p.badge)}</div>` : ''}
+      <div class="pricing-header"><h3>${esc(p.name)}</h3><p>${ai ? 'Smart AI wedding edits' : 'AI editing on your computer'}</p></div>
+      <div class="pricing-price">${rupee(p.price_inr)}${off} <span class="term">/ ${term}</span></div>
+      <div class="pricing-unit-rate">${planRate(p) || 'Unlimited Smart AI weddings'}</div>
+      <ul class="pricing-features">${feats.filter(Boolean).map((f) => `<li>${TICK} ${f}</li>`).join('')}</ul>
+      <a href="${BUY_URL}" target="_blank" class="btn ${p.badge ? 'btn-primary' : 'btn-secondary'}">Buy now</a>
     </div>`;
-  document.body.appendChild(modal);
+}
 
-  const form = modal.querySelector('#dl-form');
-  const chip = modal.querySelector('#dl-chip');
-  const err = modal.querySelector('#dl-error');
-  const submit = modal.querySelector('#dl-submit');
-  let platform = 'windows';
+async function initPricing() {
+  const grid = document.getElementById('pricing-grid');
+  const from = document.getElementById('hero-buy-from');
+  const cards = document.querySelectorAll('.plan-card');
+  if (!grid && !from && !cards.length) return;
+  try {
+    const d = await (await fetch(`${LICENSE_SERVER}/api/v1/plans`)).json();
+    const plans = (d.plans || []).filter((p) => p.price_inr > 0);
+    if (!plans.length) return;
+    const n = Number(d.free_daily_projects) || 0;
+    const packs = plans.filter((p) => p.kind === 'ai' && !p.unlimited && p.credits > 0);
+    if (from && packs.length) from.textContent = `(From ${rupee(Math.min(...packs.map((p) => Math.round(p.price_inr / p.credits))))}/Wedding)`;
 
-  const close = () => { modal.hidden = true; document.body.style.overflow = ''; };
-  modal.querySelector('.dl-close').addEventListener('click', close);
-  modal.addEventListener('click', (e) => { if (e.target === modal) close(); });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !modal.hidden) close(); });
-  chip.addEventListener('change', () => {
-    platform = form.chip.value;
-    modal.querySelector('#dl-sub').textContent = `${DL_LABELS[platform]} · enter your details and the download starts.`;
-  });
-
-  links.forEach((link) => link.addEventListener('click', (e) => {
-    e.preventDefault();
-    const choice = link.dataset.download;
-    chip.hidden = choice !== 'mac';
-    platform = choice === 'mac' ? form.chip.value : choice;
-    modal.querySelector('#dl-sub').textContent = `${DL_LABELS[platform]} · enter your details and the download starts.`;
-    err.hidden = true;
-    modal.hidden = false;
-    document.body.style.overflow = 'hidden';
-    try {
-      const saved = JSON.parse(localStorage.getItem('avf-dl-lead') || '{}');
-      if (saved.name && !form.name.value) form.name.value = saved.name;
-      if (saved.phone && !form.phone.value) form.phone.value = saved.phone;
-    } catch (x) { /* storage off */ }
-    setTimeout(() => (form.name.value ? form.phone : form.name).focus(), 50);
-  }));
-
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const name = form.name.value.trim();
-    const phone = form.phone.value.trim();
-    if (!name || phone.replace(/\D/g, '').length < 10) {
-      err.textContent = 'Please enter your name and 10-digit WhatsApp number.';
-      err.hidden = false;
-      return;
+    // Home page: one card per plan
+    if (grid) {
+      const free = grid.querySelector('.pricing-card');
+      if (free && n) free.querySelector('[data-free-limit]').textContent = `${n} project${n === 1 ? '' : 's'} every day, free`;
+      grid.innerHTML = (free ? free.outerHTML : '') + plans.map(planCard).join('');
     }
-    err.hidden = true;
-    submit.disabled = true;
-    submit.textContent = 'Starting download…';
-    let url = `${LICENSE_SERVER}/download/${platform}`;
-    saveLead({ name, phone, platform, source: 'download' });
-    try {
-      const res = await fetch(`${LICENSE_SERVER}/api/v1/download/lead`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, phone, platform }),
-      });
-      const d = await res.json();
-      if (!d.success && res.status === 400) {
-        err.textContent = d.error;
-        err.hidden = false;
+
+    // Pricing page: the comparison table's free limit, and the written cards take their numbers from the plan with the same name
+    document.querySelectorAll('td, .cell').forEach((c) => {
+      if (n && c.textContent.trim() === 'Projects per day' && c.nextElementSibling) c.nextElementSibling.textContent = String(n);
+    });
+    cards.forEach((card) => {
+      const name = (card.querySelector('.plan-name') || {}).textContent || '';
+      const amount = card.querySelector('.price-amount');
+      if (name.trim() === 'Free') {
+        const li = card.querySelector('.plan-features-list li span:last-child');
+        if (li && n) li.textContent = `${n} project${n === 1 ? '' : 's'} per day`;
         return;
       }
-      if (d.url) url = d.url;
-    } catch (x) {
-      // Server unreachable: never block the download
-    } finally {
-      submit.disabled = false;
-      submit.textContent = 'Submit & Download';
-    }
-    if (!err.hidden) return;
-    try { localStorage.setItem('avf-dl-lead', JSON.stringify({ name, phone })); } catch (x) { /* storage off */ }
-    window.location.href = url;
-    modal.querySelector('#dl-sub').textContent = 'Your download has started. Open the file when it finishes.';
-    setTimeout(close, 2500);
-  });
+      const p = plans.find((x) => x.name.trim() === name.trim());
+      if (!p || !amount) return;
+      amount.textContent = rupee(p.price_inr);
+      let was = card.querySelector('.price-original');
+      if (p.mrp_inr > p.price_inr) {
+        if (!was) { was = document.createElement('span'); was.className = 'price-original'; amount.after(' ', was); }
+        was.textContent = rupee(p.mrp_inr);
+      } else if (was) was.remove();
+      const term = card.querySelector('.price-term');
+      const rate = planRate(p);
+      if (term && rate) term.textContent = rate;
+    });
+  } catch (x) { /* offline: the page keeps what is written in it */ }
 }
 
 
