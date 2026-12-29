@@ -23,77 +23,47 @@
     const n = document.createElement('p'); n.className = 'phone-note'; n.textContent = 'App computer par chalta hai. Yeh page apne Windows ya Mac par kholiye.'; b.before(n);
   });
 
-  // ---- words that stretch to the width of their clip
-  function fit(el, room) {
-    const at = (w) => { el.style.fontStretch = w + '%'; return el.getBoundingClientRect().width; };
-    const a = at(50), b = at(150);
-    el.style.fontStretch = Math.max(50, Math.min(150, 50 + 100 * (room - a) / Math.max(1, b - a))) + '%';
-  }
-  function fitCut(cut) {
-    const box = $('.fit', cut), cs = getComputedStyle(box), room = cut.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - ($('.grip', cut) && cut.classList.contains('a') ? 18 : 0);
-    const words = $$('span', box);
-    if (words.length && getComputedStyle(words[0]).display === 'block') {
-      words.forEach((w) => { w.style.display = 'inline-block'; fit(w, room); w.style.display = ''; });
-    } else {
-      words.forEach((w) => { w.style.fontStretch = 'inherit'; });
-      box.style.display = 'inline-block'; const pad = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
-      fit(box, room + pad); box.style.display = '';
-    }
-  }
-  function fitBars() {
-    $$('.bar:not(.long) .len').forEach((l) => fit($('span', l), l.clientWidth - 20));
-    $$('.bar.long .len span, .bar.wide .len span').forEach((s) => fit(s, s.parentElement.clientWidth * .94));
-  }
-  const fitAll = () => { $$('.cut').forEach(fitCut); fitBars(); };
-  fitAll();
-  document.fonts && document.fonts.ready.then(fitAll);
-  let raf; addEventListener('resize', () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(fitAll); });
-
-  // ---- trim the headline by its handle
-  $$('.cut .grip').forEach((g) => {
-    const cut = g.parentElement, right = cut.classList.contains('a');
-    g.addEventListener('pointerdown', (e) => {
-      g.setPointerCapture(e.pointerId);
-      const move = (m) => {
-        const w = innerWidth, x = Math.max(.04 * w, Math.min(.96 * w, m.clientX));
-        if (right) cut.style.marginRight = Math.min(.55 * w, w - x) + 'px'; else cut.style.marginLeft = Math.min(.55 * w, x) + 'px';
-        fitCut(cut);
-      };
-      g.addEventListener('pointermove', move);
-      g.addEventListener('pointerup', () => g.removeEventListener('pointermove', move), { once: true });
-    });
-  });
-
-  // ---- the playhead: cuts the raw clip into shots on its first pass, then follows the hand
+  // ---- the film and its timeline: it plays by itself, and the hand can scrub it
   const hero = $('.hero');
   if (hero) {
-    const head = $('.head', hero), range = $('.ruler input', hero), shots = $$('.reel li', hero);
-    const tc = (f) => { const t = f * 60, s = Math.floor(t); return `00:${String(s).padStart(2, '0')}:${String(Math.floor((t - s) * 25)).padStart(2, '0')}`; };
-    const go = (f) => {
-      const x = f * innerWidth;
-      head.style.setProperty('--x', (f * 100) + '%'); head.dataset.t = tc(f); head.classList.toggle('flip', f > .82); range.value = f * 1000;
-      shots.forEach((s) => { const r = s.getBoundingClientRect(); if (x >= r.left) s.classList.add('done'); s.classList.toggle('at', x >= r.left && x < r.right); });
+    const film = $$('.film img', hero), cells = $$('.reel li', hero), track = $('.track', hero), range = $('input', track), btn = $('[data-play]', hero), tcode = $('[data-tc]', hero);
+    const LONG = 30, pad = (n) => String(n).padStart(2, '0');
+    let edges = [], at = 0, now = -1, play = !calm, seenHero = true, last = 0;
+    const measure = () => {
+      const vis = cells.filter((c) => c.offsetWidth), w = track.clientWidth || 1;
+      edges = vis.map((c) => [c.offsetLeft / w, (c.offsetLeft + c.offsetWidth) / w, cells.indexOf(c)]);
     };
-    const REST = .64;
-    let hand = false;
-    range.addEventListener('input', () => { hand = true; shots.forEach((s) => s.classList.add('done')); go(range.value / 1000); });
-    if (calm) { shots.forEach((s) => s.classList.add('done')); go(REST); }
-    else {
-      const t0 = performance.now(), D = 2600;
-      const tick = (t) => {
-        if (hand) return;
-        const k = Math.min(1, (t - t0 - 350) / D);
-        if (k < 1) go(Math.max(0, k)); else { const b = Math.min(1, (t - t0 - 350 - D) / 700); shots.forEach((s) => s.classList.add('done')); go(1 - (1 - REST) * (1 - Math.pow(1 - b, 3))); if (b >= 1) return; }
-        requestAnimationFrame(tick);
-      };
+    const load = (i) => { const m = film[i]; if (m && m.dataset.src) { m.src = m.dataset.src; delete m.dataset.src; } };
+    const show = (f) => {
+      at = f; const n = Math.max(0, edges.findIndex((e, i) => f < e[1] || i === edges.length - 1)), [a, b, i] = edges[n], t = f * LONG;
+      track.style.setProperty('--x', f * 100 + '%'); range.value = f * 1000;
+      tcode.textContent = `00:${pad(Math.floor(t))}:${pad(Math.floor((t % 1) * 25))}`;
+      load(i); load((edges[n + 1] || edges[0])[2]);
+      const ready = film[i].complete && film[i].naturalWidth;
+      if (i !== now && ready) { film.forEach((m, k) => m.classList.toggle('on', k === i)); now = i; }
+      cells.forEach((c, k) => c.classList.toggle('at', k === i));
+      if (!calm && now === i) film[i].style.setProperty('--z', Math.max(0, Math.min(1, (f - a) / (b - a))));
+      return ready;
+    };
+    const tick = (t) => {
+      if (!play || !seenHero) { last = 0; return; }
+      const d = last ? Math.min(.1, (t - last) / 1000) : 0; last = t;
+      const f = at + d / LONG; if (show(f >= 1 ? 0 : f) === false) last = t;
       requestAnimationFrame(tick);
-      setTimeout(() => shots.forEach((s) => s.classList.add('done')), 4500);
-    }
+    };
+    const set = (on) => { play = on; btn.textContent = on ? 'Rokiye' : 'Chalaiye'; if (on) { last = 0; requestAnimationFrame(tick); } };
+    measure(); show(0); set(play);
+    addEventListener('resize', () => { measure(); show(at); });
+    btn.addEventListener('click', () => set(!play));
+    range.addEventListener('input', () => { if (play) set(false); show(Math.min(.9999, range.value / 1000)); });
+    film.forEach((m, i) => m.addEventListener('load', () => show(at)));
+    addEventListener('load', () => film.forEach((m, i) => load(i)));
+    new IntersectionObserver(([e]) => { const was = seenHero; seenHero = e.isIntersecting; if (seenHero && !was && play) set(true); }).observe(hero);
   }
 
   // ---- things that play once when they come into view
   const seen = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add('in'); seen.unobserve(e.target); } }), { threshold: .25 });
-  $$('.bar,.sheet').forEach((x) => seen.observe(x));
+  $$('.sheet').forEach((x) => seen.observe(x));
 
   // ---- three jobs, marked on the app
   const mark = $('.screen i'), jobs = $$('.jobs li');
@@ -108,11 +78,12 @@
   // ---- say it, the timeline changes
   const line = $('.line');
   if (line) {
-    const PLAN = { start: 'diya mehndi dhol bride groom varmala agni vidaai', len: { diya: 1, mehndi: 1.3, dhol: 1.3, bride: 1.6, groom: 1.4, varmala: 1.6, agni: 1.6, vidaai: 1.5 } };
+    const PLAN = { start: 'mandap taiyari mehmaan baraat dulhan jaimala saath stage', len: { mandap: 1, taiyari: 1.3, mehmaan: 1.2, baraat: 1.4, dulhan: 1.6, jaimala: 1.6, saath: 1.5, stage: 1.4 } };
+    const even = Object.fromEntries(PLAN.start.split(' ').map((k) => [k, 1]));
     const DO = {
-      bride: { order: 'bride diya mehndi dhol groom varmala agni vidaai', len: { bride: 2.8 } },
-      varmala: { order: PLAN.start, len: { varmala: 5 } },
-      fast: { order: 'dhol mehndi diya groom bride varmala agni vidaai', len: { diya: 1, mehndi: 1, dhol: 1, bride: 1, groom: 1, varmala: 1, agni: 1, vidaai: 1 } },
+      dulhan: { order: 'dulhan mandap taiyari mehmaan baraat jaimala saath stage', len: { dulhan: 3 } },
+      jaimala: { order: PLAN.start, len: { jaimala: 5 } },
+      fast: { order: 'baraat mehmaan mandap taiyari dulhan jaimala saath stage', len: even },
     };
     const set = (key) => {
       const d = DO[key], from = new Map($$('li', line).map((l) => [l, l.getBoundingClientRect().left]));
@@ -121,15 +92,6 @@
       $$('.asks button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.do === key));
     };
     $$('.asks button').forEach((b) => b.addEventListener('click', () => set(b.dataset.do)));
-  }
-
-  // ---- page strip
-  const strip = $('.strip');
-  if (strip) {
-    const links = $$('a', strip), secs = links.map((a) => $(a.getAttribute('href')));
-    const size = () => links.forEach((a, i) => { const end = secs[i + 1] ? secs[i + 1].offsetTop : document.documentElement.scrollHeight; a.style.setProperty('--g', end - secs[i].offsetTop); });
-    const run = () => strip.style.setProperty('--p', (100 * scrollY / Math.max(1, document.documentElement.scrollHeight - innerHeight)) * .997 + '%');
-    size(); run(); addEventListener('resize', size); addEventListener('load', size); addEventListener('scroll', run, { passive: true });
   }
 
   // ---- prices come from the license server, so the page always shows what is really charged
@@ -196,7 +158,7 @@
         if (!window.Razorpay) { err.textContent = 'Payment window load nahi hui. Page dobara kholiye.'; return busy(false); }
         new window.Razorpay({
           key: o.key_id, order_id: o.order_id, amount: o.amount, currency: 'INR', name: 'AI Video Flow', description: o.plan,
-          prefill: { name: o.name, email: o.email, contact: o.phone }, theme: { color: '#D6006E' }, modal: { ondismiss: () => busy(false) },
+          prefill: { name: o.name, email: o.email, contact: o.phone }, theme: { color: '#4A0F1D' }, modal: { ondismiss: () => busy(false) },
           handler: async (r) => {
             busy(true, 'Payment check ho raha hai…');
             const later = `Payment id: ${r.razorpay_payment_id}. Ye number WhatsApp par bhej dijiye, hum turant dekhenge.`;
