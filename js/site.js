@@ -8,7 +8,7 @@
   // ---- menu
   const menu = $('.menu');
   if (menu) {
-    const set = (on) => { document.documentElement.classList.toggle('open', on); menu.setAttribute('aria-expanded', on); menu.textContent = on ? 'Band karein' : 'Menu'; };
+    const set = (on) => { document.documentElement.classList.toggle('open', on); menu.setAttribute('aria-expanded', on); menu.textContent = on ? 'Close' : 'Menu'; };
     menu.addEventListener('click', () => set(!document.documentElement.classList.contains('open')));
     $$('.nav a').forEach((a) => a.addEventListener('click', () => set(false)));
     addEventListener('keydown', (e) => e.key === 'Escape' && set(false));
@@ -20,15 +20,17 @@
   }
 
   if (/Android|iPhone|iPad/i.test(navigator.userAgent)) $$('.btns[data-os]').forEach((b) => {
-    const n = document.createElement('p'); n.className = 'phone-note'; n.textContent = 'App computer par chalta hai. Yeh page apne Windows ya Mac par kholiye.'; b.before(n);
+    const n = document.createElement('p'); n.className = 'phone-note'; n.textContent = 'Yeh computer app hai. Yeh page apne Windows ya Mac par open kijiye.'; b.before(n);
   });
 
   // ---- the film and its timeline: it plays by itself, and the hand can scrub it
   const hero = $('.hero');
   if (hero) {
-    const film = $$('.film img', hero), cells = $$('.reel li', hero), track = $('.track', hero), range = $('input', track), btn = $('[data-play]', hero), tcode = $('[data-tc]', hero);
-    const LONG = 30, pad = (n) => String(n).padStart(2, '0');
-    let edges = [], at = 0, now = -1, play = !calm, seenHero = true, last = 0;
+    const film = $$('.film img', hero), shots = $$('.film .sh', hero), cells = $$('.reel li', hero), track = $('.track', hero), range = $('input', track), btn = $('[data-play]', hero), tcode = $('[data-tc]', hero);
+    const word = $('[data-word]', hero), seq = $('[data-seq]', hero), why = $('[data-why]', hero);
+    const WORDS = ['Teaser', 'Highlight', 'Reel', 'Full Film'], WHY = ['Wide shot, opening', 'Close-up, eyes clear', 'Groom entry', 'Smile, guests', 'Bride close-up, slow motion', 'Couple moment', 'Jaimala, music drop', 'Couple close-up', 'Wide shot, ending'];
+    const LONG = 30, START = .13, pad = (n) => String(n).padStart(2, '0');
+    let edges = [], at = START, now = -1, play = !calm, seenHero = true, last = 0;
     const measure = () => {
       const vis = cells.filter((c) => c.offsetWidth), w = track.clientWidth || 1;
       edges = vis.map((c) => [c.offsetLeft / w, (c.offsetLeft + c.offsetWidth) / w, cells.indexOf(c)]);
@@ -40,9 +42,11 @@
       tcode.textContent = `00:${pad(Math.floor(t))}:${pad(Math.floor((t % 1) * 25))}`;
       load(i); load((edges[n + 1] || edges[0])[2]);
       const ready = film[i].complete && film[i].naturalWidth;
-      if (i !== now && ready) { film.forEach((m, k) => m.classList.toggle('on', k === i)); now = i; }
+      if (i !== now && ready) { shots.forEach((m, k) => m.classList.toggle('on', k === i)); now = i; why.textContent = WHY[i]; }
       cells.forEach((c, k) => c.classList.toggle('at', k === i));
-      if (!calm && now === i) film[i].style.setProperty('--z', Math.max(0, Math.min(1, (f - a) / (b - a))));
+      const w = calm ? 'Teaser' : WORDS[Math.floor((f - START + 1.001) * 8) % 4];
+      if (word.textContent !== w) { word.textContent = w; seq.textContent = 'Wedding_' + w.replace(' ', '_'); word.classList.remove('new'); void word.offsetWidth; word.classList.add('new'); }
+      if (!calm && now === i) shots[i].style.setProperty('--z', Math.max(0, Math.min(1, (f - a) / (b - a))));
       return ready;
     };
     const tick = (t) => {
@@ -51,8 +55,8 @@
       const f = at + d / LONG; if (show(f >= 1 ? 0 : f) === false) last = t;
       requestAnimationFrame(tick);
     };
-    const set = (on) => { play = on; btn.textContent = on ? 'Rokiye' : 'Chalaiye'; if (on) { last = 0; requestAnimationFrame(tick); } };
-    measure(); show(0); set(play);
+    const set = (on) => { play = on; btn.textContent = on ? 'Pause' : 'Play'; if (on) { last = 0; requestAnimationFrame(tick); } };
+    measure(); show(START); set(play);
     addEventListener('resize', () => { measure(); show(at); });
     btn.addEventListener('click', () => set(!play));
     range.addEventListener('input', () => { if (play) set(false); show(Math.min(.9999, range.value / 1000)); });
@@ -81,15 +85,16 @@
     const PLAN = { start: 'mandap taiyari mehmaan baraat dulhan jaimala saath stage', len: { mandap: 1, taiyari: 1.3, mehmaan: 1.2, baraat: 1.4, dulhan: 1.6, jaimala: 1.6, saath: 1.5, stage: 1.4 } };
     const even = Object.fromEntries(PLAN.start.split(' ').map((k) => [k, 1]));
     const DO = {
-      dulhan: { order: 'dulhan mandap taiyari mehmaan baraat jaimala saath stage', len: { dulhan: 3 } },
-      jaimala: { order: PLAN.start, len: { jaimala: 5 } },
-      fast: { order: 'baraat mehmaan mandap taiyari dulhan jaimala saath stage', len: even },
+      dulhan: { say: 'Done. Dulhan ki entry ab first shot hai, slow motion me.', order: 'dulhan mandap taiyari mehmaan baraat jaimala saath stage', len: { dulhan: 3 } },
+      jaimala: { say: 'Done. Jaimala wala shot lamba kar diya, baaki shots chhote.', order: PLAN.start, len: { jaimala: 5 } },
+      fast: { say: 'Done. Baraat se start, aur sab cuts fast.', order: 'baraat mehmaan mandap taiyari dulhan jaimala saath stage', len: even },
     };
     const set = (key) => {
       const d = DO[key], from = new Map($$('li', line).map((l) => [l, l.getBoundingClientRect().left]));
       d.order.split(' ').forEach((k) => { const li = $(`[data-s=${k}]`, line); li.style.setProperty('--l', d.len[k] || PLAN.len[k]); line.append(li); });
       if (!calm) from.forEach((x, li) => { const dx = x - li.getBoundingClientRect().left; if (dx) li.animate([{ transform: `translateX(${dx}px)` }, { transform: 'none' }], { duration: 650, easing: 'cubic-bezier(.2,.75,.15,1)' }); });
       $$('.asks button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.do === key));
+      $('[data-reply]').textContent = d.say;
     };
     $$('.asks button').forEach((b) => b.addEventListener('click', () => set(b.dataset.do)));
   }
@@ -107,14 +112,14 @@
     if (!bill) return;
     const x = total();
     $$('.pick button', bill).forEach((b) => b.setAttribute('aria-pressed', b.dataset.term === term));
-    $('[data-b=name]', bill).textContent = term === 'year' ? 'AI Video Flow, 1 saal' : 'AI Video Flow, 1 mahina';
+    $('[data-b=name]', bill).textContent = term === 'year' ? 'Yearly Plan' : 'Monthly Plan';
     $('[data-b=price]', bill).textContent = rs(x.p);
     $('[data-b=pct]', bill).textContent = `GST ${price.gst}%`; $('[data-b=gst]', bill).textContent = rs(x.g);
     $('[data-b=gst]', bill).parentElement.hidden = !price.gst;
     $('[data-b=total]', bill).textContent = rs(x.t);
-    $('[data-b=note]', bill).textContent = term === 'year' ? `${rs(per)} mahina padta hai. Monthly se ${save}% kam.` : 'Har mahine jab zaroorat ho, tab lijiye.';
+    $('[data-b=note]', bill).textContent = term === 'year' ? `Sirf ${rs(per)} per month. Monthly plan se ${save}% save.` : 'Jis month zaroorat ho, tab lijiye.';
     const go = $('a.btn', bill); if (go) go.href = 'buy?term=' + term;
-    const pay = $('#pay'); if (pay && !pay.dataset.busy) pay.textContent = rs(x.t) + ' pay karein';
+    const pay = $('#pay'); if (pay && !pay.dataset.busy) pay.textContent = 'Pay ' + rs(x.t);
   }
   $$('.pick button').forEach((b) => b.addEventListener('click', () => { term = b.dataset.term; draw(); }));
   draw();
@@ -123,8 +128,8 @@
     if (y) price.year = { id: +y.id, inr: +y.price_inr }; if (m) price.month = { id: +m.id, inr: +m.price_inr };
     price.gst = Number(d.gst_percent) || 0; price.free = d.free_daily_projects; price.ready = !!(y && m); price.open = !!d.payments_enabled;
     draw(); if (!price.open) closed();
-  }).catch(() => { if ($('#buy')) closed('Payment server se connection nahi ho paya. Internet dekhkar page dobara kholiye.'); });
-  function closed(msg) { const e = $('#buy .err'); if (e) { e.textContent = msg || 'Online payment abhi band hai. WhatsApp par message kijiye, hum plan chalu kar denge.'; $('#pay').disabled = true; } }
+  }).catch(() => { if ($('#buy')) closed('Payment server se connection nahi ho paya. Internet check karke page reload kijiye.'); });
+  function closed(msg) { const e = $('#buy .err'); if (e) { e.textContent = msg || 'Online payment abhi available nahi hai. WhatsApp par message kijiye, hum plan activate kar denge.'; $('#pay').disabled = true; } }
 
   // ---- buy
   const buy = $('#buy');
@@ -149,27 +154,27 @@
     buy.addEventListener('submit', async (e) => {
       e.preventDefault(); err.textContent = '';
       const wants = $('#want-gst').checked, gstin = wants ? buy.gstin.value.trim() : '';
-      if (gstin && !goodGst(gstin)) { buy.gstin.setAttribute('aria-invalid', 'true'); buy.gstin.focus(); err.textContent = 'GST number sahi nahi hai. 15 akshar dobara dekhiye, ya khaali chhod dijiye.'; return; }
-      if (!price.ready) { err.textContent = 'Price abhi load ho raha hai. Ek second baad dobara dabaiye.'; return; }
-      busy(true, 'Payment khul raha hai…');
+      if (gstin && !goodGst(gstin)) { buy.gstin.setAttribute('aria-invalid', 'true'); buy.gstin.focus(); err.textContent = 'GST number correct nahi hai. 15 characters check kijiye, ya khaali chhod dijiye.'; return; }
+      if (!price.ready) { err.textContent = 'Price abhi load ho raha hai. Ek second baad dobara click kijiye.'; return; }
+      busy(true, 'Payment open ho raha hai…');
       try {
         const o = await post('/pay/order', { plan_id: price[term].id, name: buy.name.value, email: buy.email.value, phone: buy.phone.value, gstin, business_name: wants ? buy.business.value : '', total_paise: Math.round(total().t * 100) });
-        if (!o.success) { err.textContent = o.error || 'Kuch gadbad hui. Dobara koshish kijiye.'; if (o.field === 'gstin') buy.gstin.setAttribute('aria-invalid', 'true'); return busy(false); }
-        if (!window.Razorpay) { err.textContent = 'Payment window load nahi hui. Page dobara kholiye.'; return busy(false); }
+        if (!o.success) { err.textContent = o.error || 'Kuch problem hui. Dobara try kijiye.'; if (o.field === 'gstin') buy.gstin.setAttribute('aria-invalid', 'true'); return busy(false); }
+        if (!window.Razorpay) { err.textContent = 'Payment window load nahi hui. Page reload kijiye.'; return busy(false); }
         new window.Razorpay({
           key: o.key_id, order_id: o.order_id, amount: o.amount, currency: 'INR', name: 'AI Video Flow', description: o.plan,
           prefill: { name: o.name, email: o.email, contact: o.phone }, theme: { color: '#4A0F1D' }, modal: { ondismiss: () => busy(false) },
           handler: async (r) => {
             busy(true, 'Payment check ho raha hai…');
-            const later = `Payment id: ${r.razorpay_payment_id}. Ye number WhatsApp par bhej dijiye, hum turant dekhenge.`;
+            const later = `Payment id: ${r.razorpay_payment_id}. Yeh ID WhatsApp par send kijiye, hum turant check karenge.`;
             try {
               const v = await post('/pay/verify', r);
-              if (v.success) finish('Plan chalu ho gaya.', v.license_key, 'App kholiye, "Plan" me ye key paste kijiye aur Activate dabaiye. Key aapke email par bhi bheji gayi hai.');
-              else finish('Payment mila, key baaki hai.', '', (v.error || '') + ' ' + later);
-            } catch (x) { finish('Payment mila, key email par aayegi.', '', later); }
+              if (v.success) finish('Plan active ho gaya.', v.license_key, 'App open kijiye, "Plan" me yeh key paste kijiye aur Activate dabaiye. Key aapke email par bhi bheji gayi hai.');
+              else finish('Payment mil gaya, key pending hai.', '', (v.error || '') + ' ' + later);
+            } catch (x) { finish('Payment mil gaya, key email par aayegi.', '', later); }
           },
         }).open();
-      } catch (x) { err.textContent = 'Payment server se connection nahi ho paya. Internet dekhkar dobara koshish kijiye.'; busy(false); }
+      } catch (x) { err.textContent = 'Payment server se connection nahi ho paya. Internet check karke dobara try kijiye.'; busy(false); }
     });
   }
 
@@ -177,7 +182,7 @@
   const ask = $('#ask');
   if (ask) ask.addEventListener('submit', (e) => {
     e.preventDefault();
-    const v = (n) => ask[n].value.trim(), t = ['Namaste AI Video Flow,', '', `Naam: ${v('name')}`, v('studio') && `Studio: ${v('studio')}`, `Editing software: ${v('software')}`, `Kaam: ${v('topic')}`, '', v('message')];
+    const v = (n) => ask[n].value.trim(), t = ['Namaste AI Video Flow,', '', `Name: ${v('name')}`, v('studio') && `Studio: ${v('studio')}`, `Editing software: ${v('software')}`, `Topic: ${v('topic')}`, '', v('message')];
     if (!v('studio')) t.splice(3, 1);
     open('https://wa.me/919939800780?text=' + encodeURIComponent(t.join('\n')), '_blank', 'noopener');
   });
